@@ -31,7 +31,7 @@ final class ResqlitePeer
     String sql, [
     List<Object?> parameters = const [],
   ]) {
-    return _db!.select(sql, parameters);
+    return _db!.select(sql, parameters).get();
   }
 
   @override
@@ -45,7 +45,7 @@ final class ResqlitePeer
     List<Object?> parameters = const [],
     Set<String> readsFrom = const {},
   }) {
-    return _db!.stream(sql, parameters);
+    return _db!.select(sql, parameters).stream();
   }
 
   @override
