@@ -178,6 +178,7 @@ NativeBuildPlan? sqliteEmbeddedShimBuildPlan({
     NativeBuildStep('cc', [
       '-O2',
       '-DTRACELITE_SQLITE3_EMBEDDED',
+      '-DTRACELITE_WRAP_WAL_CHECKPOINT_V2',
       '-DTRACELITE_SQLITE_PRODUCER_NAME="libsqlite_traced"',
       '-Inative',
       '-c',

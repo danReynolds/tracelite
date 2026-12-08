@@ -909,6 +909,7 @@ TLT_SQLITE_API int sqlite3_exec(sqlite3* db, const char* sql, void* callback,
   return rc;
 }
 
+#if !defined(TRACELITE_SQLITE3_EMBEDDED) || defined(TRACELITE_WRAP_WAL_CHECKPOINT_V2)
 /* sqlite3_wal_checkpoint_v2(db, zDb, eMode, pnLog, pnCkpt) */
 typedef int (*wal_checkpoint_v2_t)(sqlite3*, const char*, int, int*, int*);
 TLT_SQLITE_API int sqlite3_wal_checkpoint_v2(sqlite3* db, const char* zDb,
@@ -936,6 +937,7 @@ TLT_SQLITE_API int sqlite3_wal_checkpoint_v2(sqlite3* db, const char* zDb,
   tlt_end(SPAN_SQLITE3_WAL_CHECKPOINT_V2, end_args, 3);
   return rc;
 }
+#endif
 
 typedef int (*changes_t)(sqlite3*);
 TLT_SQLITE_API int sqlite3_changes(sqlite3* db) {
