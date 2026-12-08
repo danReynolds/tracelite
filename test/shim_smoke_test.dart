@@ -22,8 +22,6 @@ void main() {
     if (!shim.existsSync()) {
       fail('${shim.path} not built; run:\n$shimBuildCommand');
     }
-    final resolverShim = File(native_artifacts.sqliteShimLibraryName());
-    resolverShim.writeAsBytesSync(shim.readAsBytesSync());
 
     final regionPath =
         '${Directory.systemTemp.path}/tracelite-shim-$pid.tlt-region';
@@ -130,8 +128,6 @@ void main() {
     if (!shim.existsSync()) {
       fail('${shim.path} not built; run:\n$shimBuildCommand');
     }
-    final resolverShim = File(native_artifacts.sqliteShimLibraryName());
-    resolverShim.writeAsBytesSync(shim.readAsBytesSync());
 
     final regionPath =
         '${Directory.systemTemp.path}/tracelite-shim-raw-$pid.tlt-region';
