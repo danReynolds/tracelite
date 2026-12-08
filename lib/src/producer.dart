@@ -96,10 +96,41 @@ final class TraceRecorder {
       : _runtime = null,
         trackId = -1;
 
+  static final Finalizer<_NativeArgScratch> _scratchFinalizer =
+      Finalizer<_NativeArgScratch>((scratch) => scratch.dispose());
+
   final _TraceliteRuntime? _runtime;
   final int trackId;
+  _NativeArgScratch? _argScratch;
 
   bool get isActive => _runtime != null && trackId >= 0;
+
+  void _withRecorderArgs(
+    List<int> args,
+    void Function(Pointer<Uint64>, int) body,
+  ) {
+    final length = args.length;
+    if (length > 255) {
+      throw RangeError.range(length, 0, 255, 'args.length');
+    }
+    if (length == 0) {
+      body(nullptr.cast<Uint64>(), 0);
+      return;
+    }
+    var scratch = _argScratch;
+    if (scratch == null) {
+      scratch = _NativeArgScratch(length < 16 ? 16 : length);
+      _argScratch = scratch;
+      _scratchFinalizer.attach(this, scratch, detach: this);
+    } else if (scratch.capacity < length) {
+      scratch.grow(length);
+    }
+    final ptr = scratch.pointer;
+    for (var i = 0; i < length; i++) {
+      ptr[i] = args[i];
+    }
+    body(ptr, length);
+  }
 
   static TraceRecorder attach({
     String? regionPath,
@@ -155,7 +186,7 @@ final class TraceRecorder {
   }) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(args, (ptr, count) {
+    _withRecorderArgs(args, (ptr, count) {
       if (correlationId == null) {
         runtime.beginOnTrack(trackId, spanId, ptr, count);
       } else {
@@ -177,7 +208,7 @@ final class TraceRecorder {
   }) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(args, (ptr, count) {
+    _withRecorderArgs(args, (ptr, count) {
       if (correlationId == null) {
         runtime.endOnTrack(trackId, spanId, ptr, count);
       } else {
@@ -199,7 +230,7 @@ final class TraceRecorder {
   }) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(args, (ptr, count) {
+    _withRecorderArgs(args, (ptr, count) {
       if (correlationId == null) {
         runtime.instantOnTrack(trackId, spanId, ptr, count);
       } else {
@@ -221,7 +252,7 @@ final class TraceRecorder {
   }) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(
+    _withRecorderArgs(
       args,
       (ptr, count) =>
           runtime.asyncBeginOnTrack(trackId, spanId, correlationId, ptr, count),
@@ -235,7 +266,7 @@ final class TraceRecorder {
   }) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(
+    _withRecorderArgs(
       args,
       (ptr, count) =>
           runtime.asyncEndOnTrack(trackId, spanId, correlationId, ptr, count),
@@ -289,7 +320,7 @@ final class TraceRecorder {
   void metadata(int metadataKind, {List<int> args = const []}) {
     final runtime = _runtime;
     if (runtime == null) return;
-    _withArgs(
+    _withRecorderArgs(
       args,
       (ptr, count) => runtime.metadataOnTrack(
         trackId,
@@ -308,6 +339,12 @@ final class TraceRecorder {
 
   void detach() {
     _runtime?.detachTrack(trackId);
+    final scratch = _argScratch;
+    if (scratch != null) {
+      _argScratch = null;
+      _scratchFinalizer.detach(this);
+      scratch.dispose();
+    }
   }
 }
 
@@ -469,30 +506,43 @@ R _withNativeUtf8Bytes<R>(
   String value,
   R Function(Pointer<Utf8>, int byteLength) body,
 ) {
-  final ptr = value.toNativeUtf8();
+  final units = utf8.encode(value);
+  final length = units.length;
+  final raw = calloc<Uint8>(length + 1);
   try {
-    return body(ptr, utf8.encode(value).length);
+    raw.asTypedList(length).setAll(0, units);
+    raw[length] = 0;
+    return body(raw.cast<Utf8>(), length);
   } finally {
-    calloc.free(ptr);
+    calloc.free(raw);
   }
 }
 
-void _withArgs(List<int> args, void Function(Pointer<Uint64>, int) body) {
-  if (args.length > 255) {
-    throw RangeError.range(args.length, 0, 255, 'args.length');
-  }
-  if (args.isEmpty) {
-    body(nullptr.cast<Uint64>(), 0);
-    return;
+final class _NativeArgScratch {
+  _NativeArgScratch(this.capacity) : pointer = calloc<Uint64>(capacity);
+
+  Pointer<Uint64> pointer;
+  int capacity;
+  bool _disposed = false;
+
+  void grow(int minCapacity) {
+    final next = minCapacity > 255 ? 255 : minCapacity;
+    final replacement = calloc<Uint64>(next);
+    if (!_disposed && pointer != nullptr) {
+      calloc.free(pointer);
+    }
+    pointer = replacement;
+    capacity = next;
+    _disposed = false;
   }
 
-  final ptr = calloc<Uint64>(args.length);
-  try {
-    for (var i = 0; i < args.length; i++) {
-      ptr[i] = args[i];
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (pointer != nullptr) {
+      calloc.free(pointer);
+      pointer = nullptr;
     }
-    body(ptr, args.length);
-  } finally {
-    calloc.free(ptr);
+    capacity = 0;
   }
 }

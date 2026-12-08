@@ -130,6 +130,98 @@ void main() {
     expect(report, contains('resqlite.database.select'));
     expect(report, contains('resqlite.rows_decoded'));
   });
+
+  test('string pool deduplicates identical strings and preserves UTF-8',
+      () async {
+    final runtime = await _ensureRuntimeLibrary();
+    final regionPath =
+        '${Directory.systemTemp.path}/tracelite-dart-utf8-$pid.tlt-region';
+    addTearDown(() {
+      try {
+        File(regionPath).deleteSync();
+      } catch (_) {}
+    });
+
+    TraceRegion.createFile(regionPath);
+    final recorder = TraceRecorder.attach(
+      regionPath: regionPath,
+      runtimeLibraryPath: runtime.absolute.path,
+      processName: 'utf8_test',
+      threadName: 'main',
+    );
+    expect(recorder.isActive, isTrue);
+
+    const utf8Sql = 'SELECT "café" FROM "日本語" WHERE tag = \'🚀\'';
+    final firstId = recorder.internString(utf8Sql);
+    expect(firstId, isNot(0xFFFFFFFF));
+    for (var i = 0; i < 100; i++) {
+      expect(recorder.internString(utf8Sql), firstId);
+    }
+
+    // Exercise reusable arg scratch growth (>16 args) and repeated calls.
+    final manyArgs = List<int>.generate(24, (i) => i * 13);
+    recorder.begin(userSpanIdStart + 42, args: manyArgs);
+    recorder.end(userSpanIdStart + 42, args: [firstId, 99]);
+    recorder.detach();
+
+    final trace = Trace.loadRegion(regionPath);
+    expect(trace.strings[firstId], utf8Sql);
+    final span = trace.spans.singleWhere(
+      (s) => s.spanId == userSpanIdStart + 42,
+    );
+    expect(span.beginArgs, manyArgs);
+    expect(span.endArgs, [firstId, 99]);
+  });
+
+  test(
+      'SQL fingerprinting preserves quoted identifiers while redacting literals',
+      () async {
+    final runtime = await _ensureRuntimeLibrary();
+    final regionPath =
+        '${Directory.systemTemp.path}/tracelite-sqlfp-ident-$pid.tlt-region';
+    addTearDown(() {
+      try {
+        File(regionPath).deleteSync();
+      } catch (_) {}
+    });
+
+    TraceRegion.createFile(regionPath);
+    final recorder = TraceRecorder.attach(
+      regionPath: regionPath,
+      runtimeLibraryPath: runtime.absolute.path,
+      processName: 'sqlfp_test',
+      threadName: 'main',
+    );
+    expect(recorder.isActive, isTrue);
+
+    final sql1 = recorder.internString(
+      'SELECT "col_a" FROM "users" WHERE secret = \'alice\'',
+    );
+    final sql2 = recorder.internString(
+      'SELECT `col_b` FROM [orders] WHERE secret = \'bob\'',
+    );
+    recorder.begin(BuiltinSpans.sqlite3PrepareV2, args: [1, sql1]);
+    recorder.end(BuiltinSpans.sqlite3PrepareV2, args: [10, 0]);
+    recorder.begin(BuiltinSpans.sqlite3PrepareV2, args: [1, sql2]);
+    recorder.end(BuiltinSpans.sqlite3PrepareV2, args: [11, 0]);
+    recorder.detach();
+
+    final trace = Trace.loadRegion(regionPath);
+    final groups = trace.sqlFingerprintGroups();
+    expect(groups, hasLength(2));
+    final normalized = groups.map((g) => g.normalizedSql).toSet();
+    expect(
+      normalized,
+      containsAll([
+        'SELECT COL_A FROM USERS WHERE SECRET = ?',
+        'SELECT COL_B FROM ORDERS WHERE SECRET = ?',
+      ]),
+    );
+    for (final sql in normalized) {
+      expect(sql, isNot(contains('ALICE')));
+      expect(sql, isNot(contains('BOB')));
+    }
+  });
 }
 
 Future<File> _ensureRuntimeLibrary() async {

@@ -164,6 +164,99 @@ void main() {
     expect(stringPool, contains('SELECT id, name FROM t WHERE id > ?'));
     expect(stringPool, isNot(contains('sqlfp:v1:')));
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('redacted SQL capture redacts both prepare and sqlite3_exec', () async {
+    final shimBuildCommand = _sqliteShimBuildCommand();
+    if (shimBuildCommand == null) {
+      markTestSkipped(
+        'sqlite shim smoke is not implemented for '
+        '${Platform.operatingSystem}',
+      );
+      return;
+    }
+
+    final shim = File(native_artifacts.sqliteShimLibraryPath());
+    if (!shim.existsSync()) {
+      fail('${shim.path} not built; run:\n$shimBuildCommand');
+    }
+
+    final regionPath =
+        '${Directory.systemTemp.path}/tracelite-shim-redacted-$pid.tlt-region';
+    addTearDown(() {
+      try {
+        File(regionPath).deleteSync();
+      } catch (_) {}
+    });
+
+    TraceRegion.createFile(regionPath);
+
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      ['run', 'example/sqlite3_user.dart'],
+      environment: _sqliteUserEnvironment(
+        regionPath: regionPath,
+        shimDirectory: shim.parent,
+        sqlCapture: 'redacted',
+      ),
+    );
+
+    expect(result.exitCode, 0,
+        reason: 'sqlite3_user exited non-zero. stderr:\n${result.stderr}');
+    final trace = Trace.loadRegion(regionPath);
+    final stringPool = trace.strings.values.join('\n');
+    expect(stringPool, contains('<sql:redacted>'));
+    expect(stringPool, isNot(contains('CREATE TABLE')));
+    expect(stringPool, isNot(contains('literal_secret')));
+    expect(stringPool, isNot(contains('INSERT INTO')));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('coarse shim detail skips per-bind and per-column spans', () async {
+    final shimBuildCommand = _sqliteShimBuildCommand();
+    if (shimBuildCommand == null) {
+      markTestSkipped(
+        'sqlite shim smoke is not implemented for '
+        '${Platform.operatingSystem}',
+      );
+      return;
+    }
+
+    final shim = File(native_artifacts.sqliteShimLibraryPath());
+    if (!shim.existsSync()) {
+      fail('${shim.path} not built; run:\n$shimBuildCommand');
+    }
+
+    final regionPath =
+        '${Directory.systemTemp.path}/tracelite-shim-coarse-$pid.tlt-region';
+    addTearDown(() {
+      try {
+        File(regionPath).deleteSync();
+      } catch (_) {}
+    });
+
+    TraceRegion.createFile(regionPath);
+
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      ['run', 'example/sqlite3_user.dart'],
+      environment: _sqliteUserEnvironment(
+        regionPath: regionPath,
+        shimDirectory: shim.parent,
+        shimDetail: 'coarse',
+      ),
+    );
+
+    expect(result.exitCode, 0,
+        reason: 'sqlite3_user exited non-zero. stderr:\n${result.stderr}');
+    final trace = Trace.loadRegion(regionPath);
+    final spanIds = trace.spans.map((s) => s.spanId).toSet();
+    expect(spanIds, contains(BuiltinSpans.sqlite3Step));
+    expect(spanIds, contains(BuiltinSpans.sqlite3Finalize));
+    expect(spanIds, isNot(contains(BuiltinSpans.sqlite3BindInt64)));
+    expect(spanIds, isNot(contains(BuiltinSpans.sqlite3BindText)));
+    expect(spanIds, isNot(contains(BuiltinSpans.sqlite3ColumnInt64)));
+    expect(spanIds, isNot(contains(BuiltinSpans.sqlite3ColumnText)));
+    expect(spanIds, isNot(contains(BuiltinSpans.sqlite3ColumnCount)));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
 
 String? _sqliteShimBuildCommand() {
@@ -181,6 +274,7 @@ Map<String, String> _sqliteUserEnvironment({
   required String regionPath,
   required Directory shimDirectory,
   String? sqlCapture,
+  String? shimDetail,
 }) {
   final shimPath = shimDirectory.absolute.path;
   final inheritedPath =
@@ -188,6 +282,7 @@ Map<String, String> _sqliteUserEnvironment({
   return {
     'TRACELITE_REGION': regionPath,
     if (sqlCapture != null) 'TRACELITE_SQL_CAPTURE': sqlCapture,
+    if (shimDetail != null) 'TRACELITE_SHIM_DETAIL': shimDetail,
     'DYLD_LIBRARY_PATH': shimPath,
     'LD_LIBRARY_PATH': shimPath,
     'PATH': inheritedPath.isEmpty

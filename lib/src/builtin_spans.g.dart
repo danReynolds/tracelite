@@ -104,6 +104,9 @@ class BuiltinSpans {
   /// `sqlite3_exec` — category: sqlite_c
   static const int sqlite3Exec = 0x10D0;
 
+  /// `sqlite3_wal_checkpoint_v2` — category: sqlite_c
+  static const int sqlite3WalCheckpointV2 = 0x10D4;
+
   /// `sqlite3_changes` — category: sqlite_c
   static const int sqlite3Changes = 0x10E0;
 
@@ -181,6 +184,7 @@ const Map<int, String> kSpanNames = {
   0x1095: 'sqlite3_column_blob',
   0x1096: 'sqlite3_column_bytes',
   0x10D0: 'sqlite3_exec',
+  0x10D4: 'sqlite3_wal_checkpoint_v2',
   0x10E0: 'sqlite3_changes',
   0x10E2: 'sqlite3_total_changes',
   0x10E4: 'sqlite3_last_insert_rowid',
