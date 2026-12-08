@@ -35,6 +35,7 @@ GENERATED FROM `tool/spans.yaml` — do not edit by hand.
 | `0x1095` | `sqlite3_column_blob` | sqlite_c | begin(2), end(1) |
 | `0x1096` | `sqlite3_column_bytes` | sqlite_c | begin(2), end(1) |
 | `0x10D0` | `sqlite3_exec` | sqlite_c | begin(2), end(1) |
+| `0x10D4` | `sqlite3_wal_checkpoint_v2` | sqlite_c | begin(3), end(3) |
 | `0x10E0` | `sqlite3_changes` | sqlite_c | begin(1), end(1) |
 | `0x10E2` | `sqlite3_total_changes` | sqlite_c | begin(1), end(1) |
 | `0x10E4` | `sqlite3_last_insert_rowid` | sqlite_c | begin(1), end(1) |

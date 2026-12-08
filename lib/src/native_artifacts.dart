@@ -26,6 +26,7 @@ const sqliteShimWrappedSymbols = [
   'sqlite3_column_blob',
   'sqlite3_column_bytes',
   'sqlite3_exec',
+  'sqlite3_wal_checkpoint_v2',
   'sqlite3_changes',
   'sqlite3_total_changes',
   'sqlite3_last_insert_rowid',
@@ -177,6 +178,7 @@ NativeBuildPlan? sqliteEmbeddedShimBuildPlan({
     NativeBuildStep('cc', [
       '-O2',
       '-DTRACELITE_SQLITE3_EMBEDDED',
+      '-DTRACELITE_WRAP_WAL_CHECKPOINT_V2',
       '-DTRACELITE_SQLITE_PRODUCER_NAME="libsqlite_traced"',
       '-Inative',
       '-c',

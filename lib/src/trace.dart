@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -251,7 +252,8 @@ class Trace {
     for (final span in spans.where((span) =>
         span.isComplete &&
         (span.spanId == BuiltinSpans.sqlite3PrepareV2 ||
-            span.spanId == BuiltinSpans.sqlite3PrepareV3))) {
+            span.spanId == BuiltinSpans.sqlite3PrepareV3 ||
+            span.spanId == BuiltinSpans.sqlite3Exec))) {
       if (span.beginArgs.length < 2) continue;
       final sqlId = span.beginArgs[1];
       final sql = strings[sqlId];
@@ -850,9 +852,18 @@ String _normalizeSql(String sql) {
       .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), ' ')
       .replaceAll(RegExp(r"x'([^']|'')*'", caseSensitive: false), '?')
       .replaceAll(RegExp(r"'([^']|'')*'"), '?')
-      .replaceAll(RegExp(r'"([^"]|"")*"'), '?')
-      .replaceAll(RegExp(r'`([^`]|``)*`'), '?')
-      .replaceAll(RegExp(r'\[[^\]]*\]'), '?')
+      .replaceAllMapped(
+        RegExp(r'"((?:[^"]|"")*)"'),
+        (match) => match.group(1)!.replaceAll('""', '"'),
+      )
+      .replaceAllMapped(
+        RegExp(r'`((?:[^`]|``)*)`'),
+        (match) => match.group(1)!.replaceAll('``', '`'),
+      )
+      .replaceAllMapped(
+        RegExp(r'\[([^\]]*)\]'),
+        (match) => match.group(1)!,
+      )
       .replaceAll(
         RegExp(r'\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b', caseSensitive: false),
         '?',
@@ -900,8 +911,9 @@ Map<int, String> _readStringPool(ByteData view, TraceHeader header) {
     final start = header.stringPoolOffset + pos + 4;
     final end = start + len;
     if (len < 0 || pos + 4 + len > limit || end > view.lengthInBytes) break;
-    result[pos] = String.fromCharCodes(
+    result[pos] = utf8.decode(
       Uint8List.sublistView(view.buffer.asUint8List(), start, end),
+      allowMalformed: true,
     );
     pos += 4 + len;
   }

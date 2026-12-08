@@ -42,6 +42,7 @@ GENERATED FROM `tool/spans.yaml` — do not edit by hand.
 | `0x1095` | `sqlite3_column_blob` | `stmt: ptr`, `idx: i32` | `len: bytes_len` | — |
 | `0x1096` | `sqlite3_column_bytes` | `stmt: ptr`, `idx: i32` | `len: bytes_len` | — |
 | `0x10D0` | `sqlite3_exec` | `db: ptr`, `sql: string_id` | `rc: i32` | — |
+| `0x10D4` | `sqlite3_wal_checkpoint_v2` | `db: ptr`, `z_db: string_id`, `mode: i32` | `rc: i32`, `n_log: i32`, `n_ckpt: i32` | — |
 | `0x10E0` | `sqlite3_changes` | `db: ptr` | `count: i32` | — |
 | `0x10E2` | `sqlite3_total_changes` | `db: ptr` | `count: i32` | — |
 | `0x10E4` | `sqlite3_last_insert_rowid` | `db: ptr` | `rowid: i64` | — |

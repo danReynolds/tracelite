@@ -328,6 +328,18 @@ spans:
     end_args:
       - {name: rc, type: i32}
 
+  - id: 0x10D4
+    name: sqlite3_wal_checkpoint_v2
+    category: sqlite_c
+    begin_args:
+      - {name: db, type: ptr}
+      - {name: z_db, type: string_id}
+      - {name: mode, type: i32}
+    end_args:
+      - {name: rc, type: i32}
+      - {name: n_log, type: i32}
+      - {name: n_ckpt, type: i32}
+
   # Convenience accessors (0x10E0–0x10FF)
 
   - id: 0x10E0

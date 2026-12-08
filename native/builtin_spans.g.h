@@ -70,6 +70,8 @@
 #define SPAN_SQLITE3_COLUMN_BYTES 0x1096
 /* sqlite3_exec (sqlite_c) */
 #define SPAN_SQLITE3_EXEC 0x10D0
+/* sqlite3_wal_checkpoint_v2 (sqlite_c) */
+#define SPAN_SQLITE3_WAL_CHECKPOINT_V2 0x10D4
 /* sqlite3_changes (sqlite_c) */
 #define SPAN_SQLITE3_CHANGES 0x10E0
 /* sqlite3_total_changes (sqlite_c) */
