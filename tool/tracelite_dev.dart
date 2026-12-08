@@ -1323,8 +1323,6 @@ void _ensurePeerShimAvailable() {
     exit(66);
   }
   _ensureSqliteNativeAssetUsesShim(shim.absolute.path);
-  final resolverShim = File(native_artifacts.sqliteShimLibraryName());
-  resolverShim.writeAsBytesSync(shim.readAsBytesSync());
 }
 
 String? _sqliteAmalgamationPath() {
@@ -1517,9 +1515,13 @@ List<String> _runPeerArgs({
 }
 
 Map<String, String> _peerChildBaseEnvironment() {
+  final shimDir =
+      File(native_artifacts.sqliteShimLibraryPath()).parent.absolute.path;
+  final currentDir = Directory.current.absolute.path;
+  final libraryPath = '$shimDir:$currentDir';
   return {
-    'DYLD_LIBRARY_PATH': Directory.current.absolute.path,
-    'LD_LIBRARY_PATH': Directory.current.absolute.path,
+    'DYLD_LIBRARY_PATH': libraryPath,
+    'LD_LIBRARY_PATH': libraryPath,
   };
 }
 

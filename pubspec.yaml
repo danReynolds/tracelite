@@ -18,7 +18,7 @@ dev_dependencies:
   crypto: ^3.0.7
   drift: ^2.33.0
   lints: ^4.0.0
-  resqlite: ^0.3.1
+  resqlite: ^1.0.0
   sqlite3: ^3.3.1
   sqlite_async: ^0.14.1
   test: ^1.25.0

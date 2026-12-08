@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'statistics.dart';
 import 'trace.dart';
 
 const String benchmarkDecisionSchema = 'tracelite.decision.v1';
@@ -424,11 +425,11 @@ Map<String, Object?> _compareMetric({
   final changePercent = baseStats == null || candStats == null
       ? null
       : _changePercent(baseStats.mean, candStats.mean);
-  final ci = _meanDeltaConfidenceInterval(
+  final ci = welchMeanDeltaConfidenceInterval(
     baselineSamples: baseSamples,
     candidateSamples: candSamples,
   );
-  final nonParametric = _mannWhitneyTwoSided(
+  final nonParametric = mannWhitneyTwoSided(
     baselineSamples: baseSamples,
     candidateSamples: candSamples,
   );
@@ -483,8 +484,8 @@ String _changeStatus({
   required double? maxCvPercent,
   required double maxAllowedCvPercent,
   required double thresholdPercent,
-  required _ConfidenceInterval confidenceInterval,
-  required _MannWhitneyResult nonParametric,
+  required ConfidenceInterval confidenceInterval,
+  required MannWhitneyResult nonParametric,
   required double alpha,
 }) {
   if (baselineStatus == 'unsupported' && candidateStatus == 'unsupported') {
@@ -619,194 +620,6 @@ double _cvPercent(_IntStats stats) {
   return stats.stddev / stats.mean * 100;
 }
 
-_ConfidenceInterval _meanDeltaConfidenceInterval({
-  required List<int> baselineSamples,
-  required List<int> candidateSamples,
-}) {
-  if (baselineSamples.length < 2 || candidateSamples.length < 2) {
-    return const _ConfidenceInterval.unavailable();
-  }
-
-  final baseline = _DoubleSample.fromInts(baselineSamples);
-  final candidate = _DoubleSample.fromInts(candidateSamples);
-  final delta = candidate.mean - baseline.mean;
-  final baselineTerm = baseline.variance / baseline.count;
-  final candidateTerm = candidate.variance / candidate.count;
-  final standardError = math.sqrt(baselineTerm + candidateTerm);
-  if (standardError == 0) {
-    return _ConfidenceInterval(lower: delta, upper: delta);
-  }
-
-  final numerator = math.pow(baselineTerm + candidateTerm, 2).toDouble();
-  final denominator = math.pow(baselineTerm, 2) / (baseline.count - 1) +
-      math.pow(candidateTerm, 2) / (candidate.count - 1);
-  final degreesOfFreedom = denominator == 0 ? 1.0 : numerator / denominator;
-  final margin = _tCritical95(degreesOfFreedom) * standardError;
-  return _ConfidenceInterval(lower: delta - margin, upper: delta + margin);
-}
-
-_MannWhitneyResult _mannWhitneyTwoSided({
-  required List<int> baselineSamples,
-  required List<int> candidateSamples,
-}) {
-  if (baselineSamples.length < 3 || candidateSamples.length < 3) {
-    return const _MannWhitneyResult.unavailable();
-  }
-
-  final combined = <_RankedValue>[
-    for (final value in baselineSamples) _RankedValue(value, true),
-    for (final value in candidateSamples) _RankedValue(value, false),
-  ]..sort((a, b) => a.value.compareTo(b.value));
-
-  final hasTies = _assignAverageRanks(combined);
-  final baselineCount = baselineSamples.length;
-  final candidateCount = candidateSamples.length;
-  final baselineRankSum = combined
-      .where((value) => value.isBaseline)
-      .fold<double>(0, (sum, value) => sum + value.rank);
-  final baselineU = baselineRankSum - baselineCount * (baselineCount + 1) / 2.0;
-  final maxU = baselineCount * candidateCount.toDouble();
-  final observedMinU = math.min(baselineU, maxU - baselineU);
-
-  final exactPValue = hasTies
-      ? null
-      : _exactMannWhitneyTwoSidedPValue(
-          totalCount: combined.length,
-          baselineCount: baselineCount,
-          observedMinU: observedMinU,
-        );
-  final pValue = exactPValue ??
-      _approximateMannWhitneyTwoSidedPValue(
-        u: baselineU,
-        baselineCount: baselineCount,
-        candidateCount: candidateCount,
-      );
-  final direction = candidateSamples.average - baselineSamples.average;
-  return _MannWhitneyResult(
-    pValue: pValue.clamp(0.0, 1.0).toDouble(),
-    direction: direction,
-    exact: exactPValue != null,
-  );
-}
-
-bool _assignAverageRanks(List<_RankedValue> values) {
-  var hasTies = false;
-  var index = 0;
-  while (index < values.length) {
-    var end = index + 1;
-    while (end < values.length && values[end].value == values[index].value) {
-      end++;
-    }
-    if (end - index > 1) {
-      hasTies = true;
-    }
-    final rank = (index + 1 + end) / 2.0;
-    for (var i = index; i < end; i++) {
-      values[i].rank = rank;
-    }
-    index = end;
-  }
-  return hasTies;
-}
-
-double? _exactMannWhitneyTwoSidedPValue({
-  required int totalCount,
-  required int baselineCount,
-  required double observedMinU,
-}) {
-  final candidateCount = totalCount - baselineCount;
-  final totalCombinations = _combinationCount(totalCount, baselineCount);
-  if (totalCombinations > 1000000) return null;
-
-  var extreme = 0;
-  var combinations = 0;
-
-  void visit(int nextRank, int chosen, int rankSum) {
-    if (chosen == baselineCount) {
-      combinations++;
-      final u = rankSum - baselineCount * (baselineCount + 1) / 2.0;
-      final minU = math.min(u, baselineCount * candidateCount - u);
-      if (minU <= observedMinU + 1e-9) {
-        extreme++;
-      }
-      return;
-    }
-    final remainingNeeded = baselineCount - chosen;
-    for (var rank = nextRank;
-        rank <= totalCount - remainingNeeded + 1;
-        rank++) {
-      visit(rank + 1, chosen + 1, rankSum + rank);
-    }
-  }
-
-  visit(1, 0, 0);
-  return combinations == 0 ? null : extreme / combinations;
-}
-
-int _combinationCount(int n, int k) {
-  final r = math.min(k, n - k);
-  var result = 1;
-  for (var i = 1; i <= r; i++) {
-    result = result * (n - r + i) ~/ i;
-  }
-  return result;
-}
-
-double _approximateMannWhitneyTwoSidedPValue({
-  required double u,
-  required int baselineCount,
-  required int candidateCount,
-}) {
-  final mean = baselineCount * candidateCount / 2.0;
-  final variance = baselineCount *
-      candidateCount *
-      (baselineCount + candidateCount + 1) /
-      12.0;
-  if (variance <= 0) return 1;
-  final continuity = u > mean
-      ? -0.5
-      : u < mean
-          ? 0.5
-          : 0.0;
-  final z = (u - mean + continuity) / math.sqrt(variance);
-  final oneTail = math.min(_normalCdf(z), 1.0 - _normalCdf(z));
-  return math.min(1.0, oneTail * 2.0);
-}
-
-double _normalCdf(double z) {
-  final sign = z < 0 ? -1.0 : 1.0;
-  final x = z.abs();
-  final t = 1.0 / (1.0 + 0.2316419 * x);
-  final y = 1.0 -
-      0.3989422804014327 *
-          math.exp(-x * x / 2.0) *
-          t *
-          (0.319381530 +
-              t *
-                  (-0.356563782 +
-                      t *
-                          (1.781477937 +
-                              t * (-1.821255978 + 1.330274429 * t))));
-  return sign == 1.0 ? y : 1.0 - y;
-}
-
-double _tCritical95(double degreesOfFreedom) {
-  if (degreesOfFreedom >= 120) return 1.98;
-  if (degreesOfFreedom >= 60) return 2.00;
-  if (degreesOfFreedom >= 40) return 2.02;
-  if (degreesOfFreedom >= 30) return 2.04;
-  if (degreesOfFreedom >= 20) return 2.09;
-  if (degreesOfFreedom >= 15) return 2.13;
-  if (degreesOfFreedom >= 10) return 2.23;
-  if (degreesOfFreedom >= 8) return 2.31;
-  if (degreesOfFreedom >= 6) return 2.45;
-  if (degreesOfFreedom >= 5) return 2.57;
-  if (degreesOfFreedom >= 4) return 2.78;
-  if (degreesOfFreedom >= 3) return 3.18;
-  if (degreesOfFreedom >= 2) return 4.30;
-  return 12.71;
-}
-
 String _formatMetricValue(String metric, double? value) {
   if (value == null) return '-';
   if (metric.endsWith('_ns')) {
@@ -861,90 +674,4 @@ final class _IntStats {
 
   final double mean;
   final double stddev;
-}
-
-final class _DoubleSample {
-  _DoubleSample._({
-    required this.count,
-    required this.mean,
-    required this.variance,
-  });
-
-  factory _DoubleSample.fromInts(List<int> values) {
-    final count = values.length;
-    final mean = values.fold<double>(0, (sum, value) => sum + value) / count;
-    final variance = count < 2
-        ? 0.0
-        : values.fold<double>(
-              0,
-              (sum, value) => sum + math.pow(value - mean, 2),
-            ) /
-            (count - 1);
-    return _DoubleSample._(
-      count: count,
-      mean: mean,
-      variance: variance,
-    );
-  }
-
-  final int count;
-  final double mean;
-  final double variance;
-}
-
-final class _ConfidenceInterval {
-  const _ConfidenceInterval({
-    required this.lower,
-    required this.upper,
-  }) : available = true;
-
-  const _ConfidenceInterval.unavailable()
-      : lower = 0,
-        upper = 0,
-        available = false;
-
-  final double lower;
-  final double upper;
-  final bool available;
-
-  bool get excludesZero => available && (upper < 0 || lower > 0);
-}
-
-final class _MannWhitneyResult {
-  const _MannWhitneyResult({
-    required this.pValue,
-    required this.direction,
-    required this.exact,
-  }) : available = true;
-
-  const _MannWhitneyResult.unavailable()
-      : pValue = 1,
-        direction = 0,
-        exact = false,
-        available = false;
-
-  final double pValue;
-  final double direction;
-  final bool exact;
-  final bool available;
-
-  bool directionMatches(double meanChangePercent) {
-    if (direction == 0 || meanChangePercent == 0) return false;
-    return direction.sign == meanChangePercent.sign;
-  }
-}
-
-final class _RankedValue {
-  _RankedValue(this.value, this.isBaseline);
-
-  final int value;
-  final bool isBaseline;
-  double rank = 0;
-}
-
-extension _AverageIntSamples on List<int> {
-  double get average {
-    if (isEmpty) return 0;
-    return fold<double>(0, (sum, value) => sum + value) / length;
-  }
 }
